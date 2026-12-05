@@ -1,3 +1,10 @@
+## [8.6.3](https://github.com/parse-community/parse-server-push-adapter/compare/8.6.2...8.6.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* Bump websocket-driver from 0.7.5 to 0.8.3 ([#648](https://github.com/parse-community/parse-server-push-adapter/issues/648)) ([76f8ed0](https://github.com/parse-community/parse-server-push-adapter/commit/76f8ed03779d8f795f33903b4688b0e170034d8e))
+
 ## [8.6.2](https://github.com/parse-community/parse-server-push-adapter/compare/8.6.1...8.6.2) (2026-12-05)
 
 
