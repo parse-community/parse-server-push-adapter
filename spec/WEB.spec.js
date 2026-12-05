@@ -1,14 +1,34 @@
-import webpush from 'web-push';
+import crypto from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import https from 'node:https';
 import log from 'npmlog';
 import WEB from '../src/WEB.js';
 
-const pushSubscription = {
-  endpoint: '',
-  keys: {
-    p256dh: '',
-    auth: '',
-  },
-};
+const endpoint = 'https://push.example.com/push/subscription-id?token=abc';
+
+function createKeyPair() {
+  const ecdh = crypto.createECDH('prime256v1');
+  ecdh.generateKeys();
+  const privateKey = ecdh.getPrivateKey();
+  return {
+    publicKey: ecdh.getPublicKey().toString('base64url'),
+    privateKey: Buffer.concat([Buffer.alloc(32 - privateKey.length), privateKey]).toString('base64url'),
+  };
+}
+
+function createSubscription() {
+  return {
+    endpoint,
+    keys: {
+      p256dh: createKeyPair().publicKey,
+      auth: crypto.randomBytes(16).toString('base64url'),
+    },
+  };
+}
+
+function createVapidDetails() {
+  return { subject: 'mailto:test@example.com', ...createKeyPair() };
+}
 
 const vapidDetails = {
   subject: 'test@example.com',
@@ -33,13 +53,33 @@ function mockSender() {
   });
 }
 
-function mockWebPush(success) {
-  return spyOn(webpush, 'sendNotification').and.callFake(() => {
-    if (success) {
-      return Promise.resolve({ statusCode: 201 });
-    }
-    return Promise.reject({ body: 'push subscription has unsubscribed or expired.' });
+function mockHttpsRequest(statusCode, responseBody = '') {
+  const requests = [];
+  spyOn(https, 'request').and.callFake((options, callback) => {
+    const chunks = [];
+    const request = new EventEmitter();
+    request.write = (chunk) => {
+      chunks.push(Buffer.from(chunk));
+      return true;
+    };
+    request.end = () => {
+      requests.push({ options, body: Buffer.concat(chunks) });
+      const response = new EventEmitter();
+      response.statusCode = statusCode;
+      response.headers = {};
+      callback(response);
+      response.emit('data', responseBody);
+      response.emit('end');
+    };
+    return request;
   });
+  return requests;
+}
+
+function decodeVapidAuthorization(authorization) {
+  const [, token, publicKey] = authorization.match(/^vapid t=([^,]+), k=(.+)$/);
+  const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+  return { claims, publicKey };
 }
 
 describe('WEB', () => {
@@ -162,35 +202,69 @@ describe('WEB', () => {
   });
 
   it('can run successful payload', async () => {
+    const requests = mockHttpsRequest(201);
     const payload = { alert: 'alert' };
-    const deviceTokens = [JSON.stringify(pushSubscription)];
-    mockWebPush(true);
-    const response = await WEB.sendNotifications(payload, deviceTokens);
-    expect(response.sent).toEqual(1);
-    expect(response.failed).toEqual(0);
-    expect(response.results.length).toEqual(1);
-    expect(response.results[0].result).toEqual(201);
+    const deviceTokens = [JSON.stringify(createSubscription())];
+    const options = { vapidDetails: createVapidDetails() };
+    const response = await WEB.sendNotifications(payload, deviceTokens, options);
+    expect(response).toEqual({ sent: 1, failed: 0, results: [{ result: 201 }] });
+    expect(https.request).toHaveBeenCalledTimes(1);
+    const { options: request, body } = requests[0];
+    expect(request.method).toEqual('POST');
+    expect(request.hostname).toEqual('push.example.com');
+    expect(request.path).toEqual('/push/subscription-id?token=abc');
+    expect(request.headers.TTL).toEqual(2419200);
+    expect(request.headers.Urgency).toEqual('normal');
+    expect(request.headers['Content-Encoding']).toEqual('aes128gcm');
+    expect(request.headers['Content-Type']).toEqual('application/octet-stream');
+    expect(request.headers['Content-Length']).toEqual(body.length);
+    expect(body.length).toBeGreaterThan(JSON.stringify(payload).length);
+    expect(body.includes(JSON.stringify(payload))).toBe(false);
+    const { claims, publicKey } = decodeVapidAuthorization(request.headers.Authorization);
+    expect(publicKey).toEqual(options.vapidDetails.publicKey);
+    expect(claims.aud).toEqual('https://push.example.com');
+    expect(claims.sub).toEqual('mailto:test@example.com');
   });
 
   it('can run failed payload', async () => {
+    mockHttpsRequest(410, 'push subscription has unsubscribed or expired.');
     const payload = { alert: 'alert' };
-    const deviceTokens = [JSON.stringify(pushSubscription)];
-    mockWebPush(false);
-    const response = await WEB.sendNotifications(payload, deviceTokens);
-    expect(response.sent).toEqual(0);
-    expect(response.failed).toEqual(1);
-    expect(response.results.length).toEqual(1);
-    expect(response.results[0].error).toEqual('push subscription has unsubscribed or expired.');
+    const deviceTokens = [JSON.stringify(createSubscription())];
+    const options = { vapidDetails: createVapidDetails() };
+    const response = await WEB.sendNotifications(payload, deviceTokens, options);
+    expect(response).toEqual({
+      sent: 0,
+      failed: 1,
+      results: [{ error: 'push subscription has unsubscribed or expired.' }],
+    });
+    expect(https.request).toHaveBeenCalledTimes(1);
   });
 
   it('can run successful payload with wrong types', async () => {
+    const requests = mockHttpsRequest(201);
     const payload = JSON.stringify({ alert: 'alert' });
-    const deviceTokens = [pushSubscription];
-    mockWebPush(true);
-    const response = await WEB.sendNotifications(payload, deviceTokens);
-    expect(response.sent).toEqual(1);
-    expect(response.failed).toEqual(0);
-    expect(response.results.length).toEqual(1);
-    expect(response.results[0].result).toEqual(201);
+    const deviceTokens = [createSubscription()];
+    const options = { vapidDetails: createVapidDetails() };
+    const response = await WEB.sendNotifications(payload, deviceTokens, options);
+    expect(response).toEqual({ sent: 1, failed: 0, results: [{ result: 201 }] });
+    const { options: request, body } = requests[0];
+    expect(request.headers['Content-Length']).toEqual(body.length);
+    expect(body.length).toBeGreaterThan(payload.length);
+  });
+
+  it('can send WEB request with configured options', async () => {
+    const requests = mockHttpsRequest(201);
+    const web = new WEB({ vapidDetails: createVapidDetails(), TTL: 60, urgency: 'high', topic: 'news' });
+    const devices = [{ deviceToken: JSON.stringify(createSubscription()) }];
+    const response = await web.send({ data: { alert: 'alert' } }, devices);
+    expect(response).toEqual([{
+      device: { deviceToken: devices[0].deviceToken, deviceType: 'web' },
+      response: 201,
+      transmitted: true
+    }]);
+    const { headers } = requests[0].options;
+    expect(headers.TTL).toEqual(60);
+    expect(headers.Urgency).toEqual('high');
+    expect(headers.Topic).toEqual('news');
   });
 });
