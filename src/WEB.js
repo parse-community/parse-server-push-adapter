@@ -2,7 +2,7 @@
 
 import Parse from 'parse/node';
 import log from 'npmlog';
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 
 const LOG_PREFIX = 'parse-server-push-adapter WEB';
 
