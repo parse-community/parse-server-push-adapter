@@ -1,3 +1,10 @@
+## [8.6.1](https://github.com/parse-community/parse-server-push-adapter/compare/8.6.0...8.6.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* Bump parse from 8.7.0 to 8.7.1 ([#644](https://github.com/parse-community/parse-server-push-adapter/issues/644)) ([85a4e86](https://github.com/parse-community/parse-server-push-adapter/commit/85a4e865208c315f54ce639c7320bdbc49b9bda3))
+
 # [8.6.0](https://github.com/parse-community/parse-server-push-adapter/compare/8.5.10...8.6.0) (2026-11-02)
 
 
