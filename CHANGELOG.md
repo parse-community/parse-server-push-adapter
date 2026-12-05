@@ -1,3 +1,10 @@
+## [8.6.2](https://github.com/parse-community/parse-server-push-adapter/compare/8.6.1...8.6.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* Bump fast-xml-parser from 5.11.1 to 5.12.1 ([#645](https://github.com/parse-community/parse-server-push-adapter/issues/645)) ([5bc8aa2](https://github.com/parse-community/parse-server-push-adapter/commit/5bc8aa2aabf1a7da4ba5460fbb476914888d06ba))
+
 ## [8.6.1](https://github.com/parse-community/parse-server-push-adapter/compare/8.6.0...8.6.1) (2026-12-05)
 
 
